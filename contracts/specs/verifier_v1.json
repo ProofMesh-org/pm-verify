@@ -1,0 +1,68 @@
+{
+  "bundle_id": "verifier.v1",
+  "owner_repo": "ProofMesh-Verifier",
+  "signing": {
+    "algorithm": "HMAC-SHA256",
+    "domain_prefix": "pm-verifier-v1\n",
+    "envelope_11_fields": [
+      "schema_version", "request_id", "project_id", "bench_id", "manifest_version",
+      "work_id", "work_version", "delivery_id", "capability", "environment_id", "content_sha256"
+    ],
+    "draft_must_be_unsigned": true,
+    "verified_promotion_rule": "delivery.verification_status='verified' ONLY when trusted HMAC valid AND outcome=='passed' AND capability=='lean4:l1'"
+  },
+  "enums": {
+    "outcome": ["passed", "failed", "infra_fault", "not_run"],
+    "failure_class": ["resource_limit", "timeout", "env_fault", "invalid_input"]
+  },
+  "endpoints": [
+    {
+      "contract_id": "verifier.v1.status",
+      "title": "Poll verifier job status and signed receipt",
+      "transport": {"protocol": "http_json", "method": "POST", "path": "/v1/status", "proxy_exposure": "internal_only"},
+      "request_schema": {
+        "evolution_mode": "strict_deny",
+        "required": ["request_id"],
+        "properties": {"request_id": {"type": "string", "minLength": 1}}
+      },
+      "response_schema": {
+        "evolution_mode": "strict_deny",
+        "required": ["status", "request"],
+        "properties": {
+          "status": {"type": "string", "enum": ["queued", "leased", "completed", "exhausted"]},
+          "request": {"type": "object"},
+          "outcome": {"type": "string", "enum": ["passed", "failed", "infra_fault", "not_run"], "nullable": true},
+          "failure_class": {"type": "string", "enum": ["resource_limit", "timeout", "env_fault", "invalid_input"], "nullable": true},
+          "trusted": {"type": "boolean", "nullable": true},
+          "signed": {"type": "object", "nullable": true}
+        }
+      },
+      "semantics": {
+        "side_effect": "PURE_READ",
+        "traps": [
+          "Request body only carries request_id without backend routing tag: drain inflight jobs before switching verifier backends!",
+          "Draft completions must return signed=null and never promote a project delivery to verified."
+        ]
+      },
+      "compat_pins": {
+        "verifier-legacy-3class": {
+          "failure_class_enum": ["resource_limit", "timeout", "env_fault"],
+          "missing_values": ["invalid_input"],
+          "note": "Older 3-class verifier contract consumers omit `invalid_input` and fail deserialization on infra_fault/invalid_input receipts."
+        }
+      }
+    },
+    {
+      "contract_id": "host.internal.quarantine",
+      "title": "Verifier negative-canary quarantine callback",
+      "transport": {"protocol": "http_json", "method": "POST", "path": "/internal/verifiers/quarantine", "proxy_exposure": "loopback_no_forward"},
+      "semantics": {
+        "side_effect": "EXTERNAL_SIDE_EFFECT",
+        "traps": [
+          "Host rejects ANY request with X-Forwarded-For / Forwarded headers or non-loopback peer IP.",
+          "Isolated staging/shadow verifiers MUST set PM_VERIFY_HOLD_QUARANTINE_NOTICES=1 to avoid quarantining real workers."
+        ]
+      }
+    }
+  ]
+}

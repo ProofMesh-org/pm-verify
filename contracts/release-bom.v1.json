@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "scope": "public-repositories-only",
+  "bom_id": "2026.12.26-v4.4.0-public",
+  "platform_train": "4.4.x",
+  "captured_utc": "2026-12-26T07:33:00Z",
+  "components": {
+    "host": {
+      "repo": "ProofMesh",
+      "visibility": "public",
+      "semver": "4.4.0",
+      "sha": "0aa058396b19",
+      "provides": ["rest.v4.projects", "mcp.tools.v2", "verifier.client.v1", "events.v2"]
+    },
+    "web": {
+      "repo": "proofmesh-web",
+      "visibility": "public",
+      "semver": "4.2.0",
+      "sha": "cefbf8a3a171",
+      "requires": ["rest.v4.projects", "mcp.tools.v2"]
+    },
+    "client": {
+      "repo": "proofmesh-client",
+      "visibility": "public",
+      "semver": "4.2.1",
+      "sha": "82182d121710",
+      "requires": ["mcp.tools.v2"]
+    },
+    "verifier": {
+      "repo": "ProofMesh-Verifier",
+      "visibility": "public",
+      "semver": "4.2.0",
+      "sha": "2e8edde48588",
+      "provides": ["verifier.v1"]
+    },
+    "daemon": {
+      "repo": "proofmesh-daemon",
+      "visibility": "public",
+      "semver": "compose-v1",
+      "sha": "d77f753dc6b5",
+      "known_drift": "release-pins.json pinned to legacy host@42f7ba38 (4.2.1)"
+    },
+    "adapter": {
+      "repo": "ProofMesh-Adapter-Goldbach",
+      "visibility": "public",
+      "semver": "0.2.0",
+      "sha": "de7b55a2db65",
+      "requires": ["rest.v4.projects"]
+    },
+    "bench725": {
+      "repo": "ProofMesh-Bench-725",
+      "visibility": "public",
+      "semver": "0.1.0",
+      "sha": "0be9d1f9c51e",
+      "requires": ["rest.v4.projects", "runner.v1"]
+    },
+    "config": {
+      "repo": "ProofMesh-Bench-Config",
+      "visibility": "public",
+      "status": "fixture",
+      "sha": "211d7f2803fd"
+    },
+    "lean4": {
+      "repo": "ProofMesh-Bench-Lean4",
+      "visibility": "public",
+      "status": "retired",
+      "sha": "5b751891fc7f"
+    },
+    "dashboard": {
+      "repo": "proofmesh-dashboard",
+      "visibility": "public",
+      "status": "transitioning",
+      "sha": "d60bfc010210"
+    }
+  },
+  "fixtures_ttl": [
+    {
+      "id": "legacy-host-e0",
+      "repo": "ProofMesh",
+      "sha": "42f7ba38ac8bab770290655664d4553bd2bb08de",
+      "purpose": "compat_negative_n_minus_1",
+      "expires_at": "2027-02-01"
+    },
+    {
+      "id": "bench725-e2e-anchor",
+      "repo": "ProofMesh-Bench-725",
+      "sha": "9587e52432dc75e4ddee1aa32511c02b02acdc8c",
+      "purpose": "migration_anchor_delivery_recovery",
+      "expires_at": "2027-01-15"
+    }
+  ],
+  "pin_files_to_audit": [
+    "ProofMesh/deploy/production/release.json",
+    "ProofMesh/tests/cross_repo/workbenches-v1.json",
+    "proofmesh-daemon/release-pins.json"
+  ]
+}

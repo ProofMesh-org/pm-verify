@@ -1,0 +1,22 @@
+{
+  "bundle_id": "adapter.and.events",
+  "cli_side_effects": [
+    {"command": "pm-goldbach-adapter status", "side_effect": "PURE_READ", "note": "Reads local SQLite only; no network, no lock."},
+    {"command": "pm-goldbach-adapter preview", "side_effect": "PURE_READ", "note": "Offline filter <= 16 KiB stdin."},
+    {"command": "pm-goldbach-adapter replay", "side_effect": "PURE_READ", "note": "Offline scenario <= 1 MiB stdin."},
+    {"command": "pm-goldbach-adapter sync", "side_effect": "IDEMPOTENT_WRITE", "note": "May POST new work items to Host /api/v4/projects."},
+    {"command": "pm-goldbach-adapter reconcile", "side_effect": "EXTERNAL_SIDE_EFFECT", "warning": "DANGER: Calls the same outbound submit function as `dispatch`! Never use as read-only diagnostic."},
+    {"command": "pm-goldbach-adapter dispatch", "side_effect": "EXTERNAL_SIDE_EFFECT", "warning": "Submits externally via controlled Goldbach CLI."},
+    {"command": "pm-goldbach-adapter settle", "side_effect": "EXTERNAL_SIDE_EFFECT", "warning": "Even without signing secret, pending historical ledger events may still push to settlement sink."},
+    {"command": "proofmesh-client doctor", "side_effect": "STATE_MUTATING_READ", "warning": "For verifier role, sends POST /v1/enroll (fallback /v1/draft/enroll). Not a pure GET probe."},
+    {"command": "PMBridgeClient()", "side_effect": "EXTERNAL_SIDE_EFFECT", "warning": "Python class defaults to dry_run=False (live HTTP!), opposite to e6_handoff.py CLI default --stage dry-run."}
+  ],
+  "event_archive_contract": {
+    "schema": "pm.event.v2",
+    "valid_archive_globs": ["segment-*.open", "segment-*.jsonl"],
+    "max_line_bytes": 65536,
+    "required_streams": ["state", "diagnostic", "metric"],
+    "retired_tables": ["node_event_outbox", "capture_verification_result"],
+    "retired_env_keys": ["PROOFMESH_EVENT_CONSUMER"]
+  }
+}

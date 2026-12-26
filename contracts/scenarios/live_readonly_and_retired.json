@@ -1,0 +1,51 @@
+{
+  "scenario_id": "live_readonly_and_retired",
+  "title": "Public cluster/live redaction, retired Goldbach 404 route_retired, quarantine loopback guard, and zero-write audit",
+  "tier": "L1_SYNTHETIC",
+  "invariants": ["INV-ST-05"],
+  "steps": [
+    {
+      "name": "anonymous_live_snapshot_is_redacted_and_pure_read",
+      "kind": "http_request",
+      "role": "anonymous",
+      "method": "GET",
+      "path": "/api/cluster/live?public=1",
+      "assert_zero_writes": true,
+      "expect_status": 200,
+      "expect_empty_lists": ["members", "verifiers"],
+      "forbid_keys": ["internal_diag"]
+    },
+    {
+      "name": "retired_goldbach_route_returns_404_route_retired",
+      "kind": "http_request",
+      "role": "host_admin",
+      "method": "GET",
+      "path": "/api/goldbach/sync-health",
+      "assert_zero_writes": true,
+      "expect_status": 404,
+      "expect_json_subset": {"error": "route_retired"}
+    },
+    {
+      "name": "quarantine_callback_rejects_forwarded_header",
+      "kind": "http_request",
+      "role": "verifier_callback",
+      "method": "POST",
+      "path": "/internal/verifiers/quarantine",
+      "headers": {"X-Forwarded-For": "203.0.113.10"},
+      "payload": {"worker_id": "w-1", "reason": "canary_fail"},
+      "expect_status": 403,
+      "expect_json_subset": {"error": "forwarded_header_forbidden"}
+    },
+    {
+      "name": "roster_denies_anonymous_and_host_admin",
+      "kind": "authz_matrix",
+      "method": "GET",
+      "path": "/api/v4/projects/goldbach/roster",
+      "expect_by_role": {
+        "anonymous": 401,
+        "host_admin": 403,
+        "member": 200
+      }
+    }
+  ]
+}

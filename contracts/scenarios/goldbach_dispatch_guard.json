@@ -1,0 +1,75 @@
+{
+  "scenario_id": "goldbach_dispatch_guard",
+  "title": "Host v4 dispatch-guard authz matrix, idempotency triad, legacy 42f7ba38 400 negative check, and drop-ACK recovery",
+  "tier": "L1_SYNTHETIC",
+  "invariants": ["INV-ST-01", "INV-ST-02", "INV-ST-03", "INV-ST-04", "INV-ST-05"],
+  "steps": [
+    {
+      "name": "authz_deny_non_owners",
+      "kind": "authz_matrix",
+      "method": "POST",
+      "path": "/api/v4/projects/goldbach/work/L-001/dispatch-guard",
+      "payload": {
+        "delivery_id": "deliv-100",
+        "work_version": 1,
+        "lease_epoch": 2,
+        "content_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "evidence_level": "l2_merged"
+      },
+      "expect_by_role": {
+        "anonymous": 401,
+        "member": 403,
+        "host_admin": 403,
+        "project_owner": 200
+      }
+    },
+    {
+      "name": "idempotency_triad_200_200_409",
+      "kind": "idempotency_triad",
+      "method": "POST",
+      "path": "/api/v4/projects/goldbach/work/L-002/dispatch-guard",
+      "role": "project_owner",
+      "payload": {
+        "delivery_id": "deliv-200",
+        "work_version": 1,
+        "lease_epoch": 3,
+        "content_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "evidence_level": "l2_merged"
+      },
+      "mutate_field": "content_sha256",
+      "mutate_value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "expect_statuses": [200, 200, 409]
+    },
+    {
+      "name": "legacy_host_42f7ba38_rejects_evidence_level",
+      "kind": "http_request",
+      "target": "legacy_host_42f7ba38",
+      "role": "project_owner",
+      "method": "POST",
+      "path": "/api/v4/projects/goldbach/work/L-003/dispatch-guard",
+      "payload": {
+        "delivery_id": "deliv-300",
+        "work_version": 1,
+        "lease_epoch": 1,
+        "content_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+        "evidence_level": "l2_merged"
+      },
+      "expect_status": 400,
+      "expect_json_subset": {"error": "invalid_project_json"}
+    },
+    {
+      "name": "drop_ack_after_commit_no_double_submit",
+      "kind": "fault_drop_ack_recovery",
+      "submission_key": "goldbach:L-002:deliv-200:v1",
+      "expect_remote_submits": 1,
+      "expect_release_called": true
+    },
+    {
+      "name": "verify_real_segment_archive_emitted",
+      "kind": "archive_check",
+      "expect_stream": "state",
+      "expect_stage": "project.dispatch_guard.acquired",
+      "forbid_soak_prefix": true
+    }
+  ]
+}

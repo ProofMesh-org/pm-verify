@@ -1,0 +1,54 @@
+{
+  "bundle_id": "host.mcp.v2",
+  "owner_repo": "ProofMesh",
+  "source_anchor": "rust/crates/pm-service/src/mcp/tool_schema.rs",
+  "transport": {
+    "protocol": "mcp_jsonrpc_2_0",
+    "http_endpoint": "POST /mcp",
+    "disallowed_methods_405": ["GET", "HEAD"],
+    "max_body_bytes": 4194304,
+    "required_capability": "core",
+    "tools_hash_header": "X-ProofMesh-Tools-Hash"
+  },
+  "canonical_tools": [
+    {"name": "claim_node", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "manage_lease", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "submit_proof", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE", "traps": ["mode='draft' forbids token counts and never produces a signed trusted receipt."]},
+    {
+      "name": "get_verification_job",
+      "min_role": "prover",
+      "side_effect": "STATE_MUTATING_READ",
+      "variants": [
+        {
+          "match_args": ["job_id"],
+          "side_effect": "STATE_MUTATING_READ",
+          "mutates": ["outbound:POST /v1/status", "pg:external_verification_jobs", "pg:nodes"],
+          "warning": "Polling by job_id triggers outbound verifier polling and DB settlement! NOT a pure read."
+        },
+        {
+          "match_args": ["submission_id", "operation", "node_id", "lease_epoch"],
+          "side_effect": "PURE_READ",
+          "ephemeral_side_effect": "mcp_presence_heartbeat",
+          "warning": "Use this 4-tuple form for pure read-only submission status checks."
+        }
+      ]
+    },
+    {"name": "decompose_node", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE", "traps": ["refinement rejects keep_hole; skeleton rejects keep_child_id."]},
+    {"name": "save_checkpoint", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "report_failure", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "search_knowledge", "min_role": "prover", "side_effect": "PURE_READ", "traps": ["Only scope='lemmas' remains; signatures/imports/toolkit retired."]},
+    {"name": "list_work", "min_role": "prover", "side_effect": "PURE_READ"},
+    {"name": "inspect_task", "min_role": "prover", "side_effect": "PURE_READ"},
+    {"name": "task_notes", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "notices", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "replan_node", "min_role": "prover", "side_effect": "IDEMPOTENT_WRITE", "traps": ["DEC-33: Agents are permanently banned from approving replan proposals via MCP."]},
+    {"name": "manage_task", "min_role": "planner", "side_effect": "IDEMPOTENT_WRITE"},
+    {"name": "update_node", "min_role": "planner", "side_effect": "IDEMPOTENT_WRITE"}
+  ],
+  "retired_aliases_sample": [
+    "claim_next_node", "renew_lease", "get_lease_status", "list_active_leases",
+    "verify_draft", "submit_skeleton", "submit_refinement", "search_verified_lemmas",
+    "list_open_nodes", "list_tasks", "get_dispatch_queue", "propose_replan",
+    "create_task", "force_release_node", "review_replan_proposal"
+  ]
+}

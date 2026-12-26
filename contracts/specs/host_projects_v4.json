@@ -1,0 +1,153 @@
+{
+  "bundle_id": "host.projects.v4",
+  "owner_repo": "ProofMesh",
+  "schema_version": "2.0",
+  "endpoints": [
+    {
+      "contract_id": "rest.v4.projects.dispatch_guard.acquire",
+      "title": "Acquire project delivery dispatch guard",
+      "transport": {
+        "protocol": "http_json",
+        "method": "POST",
+        "path": "/api/v4/projects/{project}/work/{work}/dispatch-guard",
+        "max_body_bytes": 131072,
+        "proxy_exposure": "public_authenticated"
+      },
+      "lifecycle": {
+        "status": "active",
+        "since_host": "4.3.0",
+        "required_capability": "projects",
+        "if_capability_missing": {"http": 404, "error": "capability_disabled"}
+      },
+      "authz": {
+        "allowed_roles": ["project_owner"],
+        "denied_expected": {
+          "anonymous": 401,
+          "unbound_github": 403,
+          "member": 403,
+          "draft_verifier": 403,
+          "host_admin": 403
+        }
+      },
+      "request_schema": {
+        "evolution_mode": "tolerant_reader_v1",
+        "required": ["delivery_id", "work_version", "lease_epoch", "content_sha256"],
+        "properties": {
+          "delivery_id": {"type": "string", "minLength": 1},
+          "work_version": {"type": "integer", "minimum": 1},
+          "lease_epoch": {"type": "integer", "minimum": 1},
+          "content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "evidence_level": {"type": "string", "enum": ["l2_merged", "l1_verified", "numerical"], "since_host": "4.3.0"},
+          "ttl_secs": {"type": "integer", "minimum": 60, "maximum": 86400, "nullable": true}
+        }
+      },
+      "response_schema": {
+        "required": ["guard_id", "active", "expires_at"],
+        "properties": {
+          "guard_id": {"type": "string"},
+          "active": {"type": "boolean"},
+          "expires_at": {"type": "string", "nullable": true}
+        }
+      },
+      "semantics": {
+        "side_effect": "IDEMPOTENT_WRITE",
+        "idempotency": {
+          "key_fields": ["project", "work", "delivery_id", "work_version"],
+          "fingerprint_fields": ["lease_epoch", "content_sha256", "evidence_level"],
+          "same_key_same_fp": 200,
+          "same_key_diff_fp": 409
+        },
+        "traps": [
+          "PROOFMESH_RUST_DISPATCH_GUARD_TTL_SECS=0 disables default expiry (guard stays active forever); it does NOT disable dispatch guards.",
+          "Adapter must check response.expires_at locally before submitting to prevent double-submit after Host 5s reclaim.",
+          "Guard acceptance does NOT imply Adapter dispatch eligibility (Adapter requires is_current=true, accepted, l2_merged, and dual verified)."
+        ],
+        "invariants": ["INV-ST-01", "INV-ST-02", "INV-ST-03", "INV-ST-04"]
+      },
+      "compat_pins": {
+        "daemon-42f7ba38": {
+          "deny_unknown_fields": true,
+          "allowed_fields": ["delivery_id", "work_version", "lease_epoch", "content_sha256", "ttl_secs"],
+          "on_unknown_field": {"http": 400, "error": "invalid_project_json"},
+          "note": "Legacy Host 4.2.1 pinned by proofmesh-daemon rejects evidence_level with 400 invalid_project_json."
+        }
+      }
+    },
+    {
+      "contract_id": "rest.v4.projects.dispatch_guard.release",
+      "title": "Release project delivery dispatch guard",
+      "transport": {
+        "protocol": "http_json",
+        "method": "POST",
+        "path": "/api/v4/projects/{project}/work/{work}/dispatch-guard/release",
+        "max_body_bytes": 131072,
+        "proxy_exposure": "public_authenticated"
+      },
+      "lifecycle": {"status": "active", "since_host": "4.3.0", "required_capability": "projects"},
+      "authz": {"allowed_roles": ["project_owner", "host_admin"]},
+      "request_schema": {
+        "evolution_mode": "tolerant_reader_v1",
+        "required": ["guard_id"],
+        "properties": {"guard_id": {"type": "string", "minLength": 1}}
+      },
+      "semantics": {
+        "side_effect": "IDEMPOTENT_WRITE",
+        "traps": ["If remote submit already succeeded and only release failed, retry release ONLY; never re-submit."]
+      }
+    },
+    {
+      "contract_id": "rest.v4.projects.roster",
+      "title": "Read project member roster",
+      "transport": {"protocol": "http_json", "method": "GET", "path": "/api/v4/projects/{project}/roster", "proxy_exposure": "public_authenticated"},
+      "lifecycle": {"status": "active", "since_host": "4.3.0", "required_capability": "projects"},
+      "authz": {
+        "allowed_roles": ["member", "planner", "project_owner"],
+        "denied_expected": {"anonymous": 401, "unbound_github": 403, "host_admin": 403}
+      },
+      "semantics": {
+        "side_effect": "PURE_READ",
+        "traps": [
+          "Even on public projects, /roster requires a named project member (anonymous gets 401/403).",
+          "Missing entirely on legacy Host 42f7ba38 (404)."
+        ]
+      },
+      "compat_pins": {
+        "daemon-42f7ba38": {"route_missing": true, "expected_http": 404}
+      }
+    },
+    {
+      "contract_id": "rest.cluster.live",
+      "title": "Cluster live snapshot (role-projected)",
+      "transport": {"protocol": "http_json", "method": "GET", "path": "/api/cluster/live", "proxy_exposure": "public_edge"},
+      "lifecycle": {"status": "active", "required_capability": "core-read"},
+      "authz": {
+        "allowed_roles": ["anonymous", "member", "draft_verifier", "trusted_verifier", "planner", "project_owner", "host_admin"],
+        "projection": {
+          "anonymous": {"must_be_empty_lists": ["members", "verifiers"], "must_not_contain": ["internal_diag"]},
+          "draft_verifier": {"must_be_empty_lists": ["members", "verifiers"], "must_not_contain": ["internal_diag"]}
+        }
+      },
+      "semantics": {
+        "side_effect": "PURE_READ",
+        "traps": [
+          "Passing ?public=1 while sending an authenticated member/admin credential STILL returns internal fields on current Host! Always verify public views with an unauthenticated request."
+        ]
+      }
+    },
+    {
+      "contract_id": "rest.retired.goldbach_sync_health",
+      "title": "Retired Goldbach sync health route (Tombstone)",
+      "transport": {"protocol": "http_json", "method": "GET", "path": "/api/goldbach/sync-health", "proxy_exposure": "public_edge"},
+      "lifecycle": {
+        "status": "retired",
+        "retired_http": 404,
+        "retired_error": "route_retired",
+        "replacement": "ProofMesh-Adapter-Goldbach CLI `pm-goldbach-adapter status`"
+      },
+      "semantics": {
+        "side_effect": "PURE_READ",
+        "traps": ["HTTP 404 route_retired MUST be displayed as 'endpoint retired', NEVER interpreted as zero backlog or healthy sync."]
+      }
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "scenario_id": "verifier_hmac_and_enum",
+  "title": "Verifier v1 HMAC-SHA256 11-field receipt, unsigned draft rule, L1-only verified promotion, and legacy 3-class enum gap",
+  "tier": "L1_SYNTHETIC",
+  "invariants": ["INV-ST-01", "INV-ST-02", "INV-ST-03"],
+  "steps": [
+    {
+      "name": "formal_l1_signed_receipt_verifies_hmac",
+      "kind": "verifier_receipt_check",
+      "capability": "lean4:l1",
+      "outcome": "passed",
+      "failure_class": null,
+      "expect_hmac_valid": true,
+      "expect_delivery_verified": true
+    },
+    {
+      "name": "glue_passed_remains_unverified",
+      "kind": "verifier_receipt_check",
+      "capability": "lean4:l1-glue",
+      "outcome": "passed",
+      "failure_class": null,
+      "expect_hmac_valid": true,
+      "expect_delivery_verified": false
+    },
+    {
+      "name": "draft_must_not_carry_formal_signature",
+      "kind": "verifier_receipt_check",
+      "capability": "lean4:l1-draft",
+      "outcome": "passed",
+      "failure_class": null,
+      "expect_signed_null": true,
+      "expect_delivery_verified": false
+    },
+    {
+      "name": "tampered_hmac_rejected",
+      "kind": "verifier_receipt_check",
+      "capability": "lean4:l1",
+      "outcome": "passed",
+      "tamper_signature": true,
+      "expect_hmac_valid": false,
+      "expect_delivery_verified": false
+    },
+    {
+      "name": "invalid_input_accepted_by_current_flagged_for_legacy_3class",
+      "kind": "payload_compat_check",
+      "contract_id": "verifier.v1.status",
+      "payload": {
+        "status": "completed",
+        "request": {"request_id": "req-001"},
+        "outcome": "infra_fault",
+        "failure_class": "invalid_input",
+        "trusted": false,
+        "signed": null
+      },
+      "expect_current_valid": true,
+      "target_pin": "verifier-legacy-3class",
+      "expect_pin_compatible": false
+    }
+  ]
+}
