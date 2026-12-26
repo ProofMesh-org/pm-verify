@@ -81,7 +81,7 @@ class TestContractsAndScenarios(unittest.TestCase):
 
     def test_all_declarative_scenarios_pass_and_export_receipt(self) -> None:
         runs = [run_scenario(sid, registry=self.reg) for sid in sorted(self.reg.scenarios.keys())]
-        self.assertEqual(len(runs), 3)
+        self.assertEqual(len(runs), 4)
         for r in runs:
             self.assertTrue(r["passed"], msg=f"Scenario failed: {r}")
             self.assertEqual(r["skipped_steps"], 0)
@@ -123,7 +123,7 @@ class TestRedTeamSafetyGuardrails(unittest.TestCase):
                 self.end_headers()
 
         srv = HTTPServer(("127.0.0.1", 0), Redirector)
-        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         t.start()
         try:
             url = f"http://127.0.0.1:{srv.server_address[1]}"

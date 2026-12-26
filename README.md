@@ -37,7 +37,14 @@ python -m pm_verify.cli validate --contract-id rest.v4.projects.dispatch_guard.a
 # 4. 运行全部声明式场景（权限矩阵 + 幂等三连击 + 真实 HMAC-SHA256 + 断连恢复 + 归档校验）并输出防篡改回执
 python -m pm_verify.cli scenario --all --receipt-out ./verification-receipt.json
 
-# 5. 对本地克隆的 ProofMesh 公开仓执行真实漂移、重复夹具与测试行数棘轮体检
+# 5. 对本地克隆的 ProofMesh 公开仓执行真实源码反向契约零漂移核对
+python -m pm_verify.cli sync-check --sources /path/to/sources
+
+# 6. 生成或校验 DEC-36 兼容的测试文件行数冻结棘轮（新测试 <= 500 行，存量只减不增）
+python -m pm_verify.cli ratchet --repo . --max-lines 500
+python -m pm_verify.cli ratchet --repo /path/to/ProofMesh-Adapter-Goldbach --generate
+
+# 7. 对本地克隆的 ProofMesh 公开仓执行真实漂移、重复夹具与测试膨胀体检
 python -m pm_verify.cli drift --sources /path/to/sources --max-test-loc 500
 ```
 
@@ -59,12 +66,14 @@ python -m pm_verify.cli drift --sources /path/to/sources --max-test-loc 500
 }
 ```
 
-暴露的 7 个 `pmv_*` 工具：
+暴露的 9 个 `pmv_*` 工具（均带 MCP 2025-11-25 `annotations` 只读/非公网标注）及原生 `pmv://contracts/*` Resources：
 - `pmv_contract_query`（ReadOnly）
 - `pmv_audit_side_effects`（ReadOnly）
 - `pmv_validate_payload`（ReadOnly · L0）
+- `pmv_source_sync_check`（ReadOnly · 源码反向提取与零漂移校验）
 - `pmv_drift_audit`（ReadOnly）
-- `pmv_scenario_run`（LocalMutate · L1 隔离沙箱）
+- `pmv_test_ratchet`（ReadOnly · DEC-36 测试行数冻结棘轮）
+- `pmv_scenario_run`（LocalMutate · L1 隔离沙箱 + `POST /mcp` JSON-RPC 2.0 探针）
 - `pmv_probe_loopback`（LocalMutate · 严限回环）
 - `pmv_receipt_export`（LocalMutate · 导出带 SHA-256 的 PR 验证回执）
 

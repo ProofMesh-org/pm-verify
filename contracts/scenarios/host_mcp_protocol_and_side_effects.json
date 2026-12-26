@@ -1,0 +1,61 @@
+{
+  "scenario_id": "host_mcp_protocol_and_side_effects",
+  "title": "Host POST /mcp JSON-RPC 2.0 handshake, X-ProofMesh-Tools-Hash, GET 405, retired alias -32602, and get_verification_job read vs write",
+  "tier": "L1_SYNTHETIC",
+  "invariants": ["INV-ST-05"],
+  "steps": [
+    {
+      "name": "get_mcp_returns_405_method_not_allowed",
+      "kind": "http_request",
+      "role": "member",
+      "method": "GET",
+      "path": "/mcp",
+      "assert_zero_writes": true,
+      "expect_status": 405
+    },
+    {
+      "name": "mcp_tools_list_advertises_13_prover_tools_and_hash_header",
+      "kind": "mcp_rpc",
+      "role": "member",
+      "rpc": {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+      "expect_tools_count": 13,
+      "expect_tools_hash_header": true,
+      "assert_zero_writes": true
+    },
+    {
+      "name": "mcp_retired_alias_rejected_with_minus_32602",
+      "kind": "mcp_rpc",
+      "role": "member",
+      "rpc": {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "claim_next_node", "arguments": {}}},
+      "expect_rpc_error_code": -32602,
+      "assert_zero_writes": true
+    },
+    {
+      "name": "get_verification_job_by_submission_id_is_pure_read",
+      "kind": "mcp_rpc",
+      "role": "member",
+      "rpc": {
+        "jsonrpc": "2.0",
+        "id": 3,
+        "method": "tools/call",
+        "params": {
+          "name": "get_verification_job",
+          "arguments": {"submission_id": "sub-1", "operation": "submit_proof", "node_id": "n1", "lease_epoch": 1}
+        }
+      },
+      "assert_zero_writes": true
+    },
+    {
+      "name": "get_verification_job_by_job_id_triggers_reconcile_mutation",
+      "kind": "mcp_rpc",
+      "role": "member",
+      "rpc": {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "method": "tools/call",
+        "params": {"name": "get_verification_job", "arguments": {"job_id": "vj_00000000000000000000000000000001"}}
+      },
+      "expect_writes_delta": 1
+    }
+  ]
+}

@@ -1,9 +1,11 @@
 {
   "bundle_id": "verifier.v1",
   "owner_repo": "ProofMesh-Verifier",
+  "source_anchor": "ProofMesh-Verifier/src/protocol.rs",
   "signing": {
     "algorithm": "HMAC-SHA256",
     "domain_prefix": "pm-verifier-v1\n",
+    "lease_id_pattern": "^lease-[0-9a-f]{16}$",
     "envelope_11_fields": [
       "schema_version", "request_id", "project_id", "bench_id", "manifest_version",
       "work_id", "work_version", "delivery_id", "capability", "environment_id", "content_sha256"
@@ -11,9 +13,25 @@
     "draft_must_be_unsigned": true,
     "verified_promotion_rule": "delivery.verification_status='verified' ONLY when trusted HMAC valid AND outcome=='passed' AND capability=='lean4:l1'"
   },
+  "parity_capabilities": [
+    "lean4:l1",
+    "lean4:l1-glue",
+    "lean4:l1-draft",
+    "lean4:axioms",
+    "lean4:module-build",
+    "lean4:l2",
+    "lean4:certificate",
+    "lab725:holdout-check"
+  ],
   "enums": {
-    "outcome": ["passed", "failed", "infra_fault", "not_run"],
-    "failure_class": ["resource_limit", "timeout", "env_fault", "invalid_input"]
+    "outcome": ["not_run", "passed", "failed", "infra_fault"],
+    "failure_class": ["proof_rejected", "resource_limit", "timeout", "environment", "invalid_input"]
+  },
+  "outcome_failure_rules": {
+    "passed": {"failure_class": null, "trusted": true},
+    "failed": {"failure_class": ["proof_rejected"], "trusted": true},
+    "infra_fault": {"failure_class": ["resource_limit", "timeout", "environment", "invalid_input"]},
+    "not_run": {"trusted": false}
   },
   "endpoints": [
     {
@@ -31,8 +49,8 @@
         "properties": {
           "status": {"type": "string", "enum": ["queued", "leased", "completed", "exhausted"]},
           "request": {"type": "object"},
-          "outcome": {"type": "string", "enum": ["passed", "failed", "infra_fault", "not_run"], "nullable": true},
-          "failure_class": {"type": "string", "enum": ["resource_limit", "timeout", "env_fault", "invalid_input"], "nullable": true},
+          "outcome": {"type": "string", "enum": ["not_run", "passed", "failed", "infra_fault"], "nullable": true},
+          "failure_class": {"type": "string", "enum": ["proof_rejected", "resource_limit", "timeout", "environment", "invalid_input"], "nullable": true},
           "trusted": {"type": "boolean", "nullable": true},
           "signed": {"type": "object", "nullable": true}
         }
@@ -41,14 +59,15 @@
         "side_effect": "PURE_READ",
         "traps": [
           "Request body only carries request_id without backend routing tag: drain inflight jobs before switching verifier backends!",
+          "Outcome::Passed forbids failure_class; Outcome::Failed requires proof_rejected; Outcome::InfraFault accepts resource_limit | timeout | environment | invalid_input.",
           "Draft completions must return signed=null and never promote a project delivery to verified."
         ]
       },
       "compat_pins": {
         "verifier-legacy-3class": {
-          "failure_class_enum": ["resource_limit", "timeout", "env_fault"],
+          "failure_class_enum": ["proof_rejected", "resource_limit", "timeout", "environment"],
           "missing_values": ["invalid_input"],
-          "note": "Older 3-class verifier contract consumers omit `invalid_input` and fail deserialization on infra_fault/invalid_input receipts."
+          "note": "Older verifier contract consumers omit `invalid_input` and fail deserialization on infra_fault/invalid_input receipts."
         }
       }
     },

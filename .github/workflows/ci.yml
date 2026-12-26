@@ -1,0 +1,43 @@
+name: pm-verify CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Run unit, red-team safety & MCP stdio E2E tests
+        run: python -m unittest discover -s tests -v
+      - name: Run all declarative contract scenarios
+        run: python -m pm_verify.cli scenario --all
+      - name: Enforce test LOC ratchet (<= 500 LOC)
+        run: python -m pm_verify.cli ratchet --repo . --max-lines 500
+      - name: Public zero-leak gate
+        run: |
+          python - <<'PY'
+          import re, sys
+          from pathlib import Path
+          BAD = ['pmev-', 'obs_dead_letter', 'staging_soak_25h', 'PM_OBS_']
+          hits = []
+          for p in Path('.').rglob('*'):
+              if not p.is_file() or '.git' in p.parts or '__pycache__' in p.parts:
+                  continue
+              if p.name == 'ci.yml':
+                  continue
+              txt = p.read_text(encoding='utf-8', errors='replace')
+              for b in BAD:
+                  if b in txt:
+                      hits.append((str(p), b))
+          assert not hits, f"Leak gate failed: {hits}"
+          print("Zero-leak gate OK")
+          PY

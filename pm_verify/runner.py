@@ -51,9 +51,11 @@ def probe_loopback_http(
     try:
         with opener.open(req, timeout=5) as resp:
             status = resp.status
+            resp_headers = {k.lower(): v for k, v in resp.headers.items()}
             raw = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as err:
         status = err.code
+        resp_headers = {k.lower(): v for k, v in err.headers.items()} if err.headers else {}
         raw = err.read().decode("utf-8", errors="replace")
 
     try:
@@ -62,7 +64,7 @@ def probe_loopback_http(
         parsed = raw
 
     assert_no_real_secrets(parsed, "response")
-    return {"status": status, "body": parsed}
+    return {"status": status, "headers": resp_headers, "body": parsed}
 
 
 def run_scenario(
@@ -187,6 +189,37 @@ def run_scenario(
                 if "expect_delivery_verified" in step and ver["delivery_verified"] != step["expect_delivery_verified"]:
                     ok = False
                 detail = ver
+
+            elif kind == "mcp_rpc":
+                writes_before = sb.current_state.write_count
+                r = probe_loopback_http(
+                    target_current,
+                    "POST",
+                    step.get("path", "/mcp"),
+                    role=step.get("role", "member"),
+                    payload=step["rpc"],
+                )
+                writes_delta = sb.current_state.write_count - writes_before
+                body = r["body"] if isinstance(r["body"], dict) else {}
+                hdrs = r.get("headers") or {}
+                if r["status"] != 200:
+                    ok = False
+                if step.get("assert_zero_writes") and writes_delta != 0:
+                    ok = False
+                    unexpected_mutations += writes_delta
+                if "expect_writes_delta" in step and writes_delta != step["expect_writes_delta"]:
+                    ok = False
+                if step.get("expect_tools_hash_header") and not hdrs.get("x-proofmesh-tools-hash"):
+                    ok = False
+                if "expect_tools_count" in step:
+                    tools_list = (body.get("result") or {}).get("tools", [])
+                    if len(tools_list) != step["expect_tools_count"]:
+                        ok = False
+                if "expect_rpc_error_code" in step:
+                    err_code = (body.get("error") or {}).get("code")
+                    if err_code != step["expect_rpc_error_code"]:
+                        ok = False
+                detail = {"status": r["status"], "writes_delta": writes_delta, "tools_hash": hdrs.get("x-proofmesh-tools-hash"), "body": body}
 
             elif kind == "payload_compat_check":
                 val = reg.validate_payload(
