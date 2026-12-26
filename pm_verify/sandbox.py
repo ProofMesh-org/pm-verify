@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import tempfile
@@ -152,16 +152,19 @@ def _make_handler(state: _SandboxState):
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             if extra_headers:
                 for k, v in extra_headers.items():
                     self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
 
-        def _read_json(self) -> dict[str, Any]:
+        def _drain_body(self) -> bytes:
             length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(length) if length > 0 else b"{}"
-            return json.loads(raw.decode("utf-8"))
+            return self.rfile.read(length) if length > 0 else b""
+
+        def _parse_json(self, raw: bytes) -> dict[str, Any]:
+            return json.loads(raw.decode("utf-8")) if raw else {}
 
         def do_GET(self) -> None:  # noqa: N802
             path = self.path.split("?", 1)[0]
@@ -193,6 +196,8 @@ def _make_handler(state: _SandboxState):
             self._send_json(404, {"error": "not_found"})
 
         def do_POST(self) -> None:  # noqa: N802
+            # Always drain POST body before any early 401/403/404 response to prevent TCP RST (WinError 10053).
+            raw_body = self._drain_body()
             path = self.path.split("?", 1)[0]
             role = self._role()
 
@@ -200,7 +205,7 @@ def _make_handler(state: _SandboxState):
                 if role == "anonymous":
                     self._send_json(401, {"error": "unauthorized"})
                     return
-                rpc = self._read_json()
+                rpc = self._parse_json(raw_body)
                 req_id = rpc.get("id")
                 method = rpc.get("method", "")
                 params = rpc.get("params") or {}
@@ -252,7 +257,7 @@ def _make_handler(state: _SandboxState):
                 if role != "project_owner":
                     self._send_json(403, {"error": "project_owner_required"})
                     return
-                body = self._read_json()
+                body = self._parse_json(raw_body)
                 if state.legacy_mode:
                     allowed = {"delivery_id", "work_version", "lease_epoch", "content_sha256", "ttl_secs"}
                     if set(body.keys()) - allowed:
@@ -281,22 +286,25 @@ def _make_handler(state: _SandboxState):
 
 
 class LocalContractSandbox:
-    """Fast-teardown (50ms poll) isolated 127.0.0.1 current + legacy Host stubs."""
+    """Fast-teardown (50ms poll), race-free isolated 127.0.0.1 current + legacy Host stubs."""
 
     def __init__(self) -> None:
-        self._tmpdir = tempfile.TemporaryDirectory(prefix="pm_verify_sandbox_")
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="pm_verify_sandbox_", ignore_cleanup_errors=True)
         self.archive_dir = Path(self._tmpdir.name) / "archive"
         self.archive_dir.mkdir(parents=True, exist_ok=True)
         self.current_state = _SandboxState(self.archive_dir, legacy_mode=False)
         self.legacy_state = _SandboxState(self.archive_dir, legacy_mode=True)
-        self._srv_current: ThreadingHTTPServer | None = None
-        self._srv_legacy: ThreadingHTTPServer | None = None
+        self._srv_current: HTTPServer | None = None
+        self._srv_legacy: HTTPServer | None = None
+        self._threads: list[threading.Thread] = []
 
     def __enter__(self) -> "LocalContractSandbox":
-        self._srv_current = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.current_state))
-        self._srv_legacy = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(self.legacy_state))
-        threading.Thread(target=self._srv_current.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
-        threading.Thread(target=self._srv_legacy.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+        self._srv_current = HTTPServer(("127.0.0.1", 0), _make_handler(self.current_state))
+        self._srv_legacy = HTTPServer(("127.0.0.1", 0), _make_handler(self.legacy_state))
+        for srv in (self._srv_current, self._srv_legacy):
+            t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+            t.start()
+            self._threads.append(t)
         return self
 
     def __exit__(self, *exc: Any) -> None:
@@ -304,6 +312,9 @@ class LocalContractSandbox:
             if srv is not None:
                 srv.shutdown()
                 srv.server_close()
+        for t in self._threads:
+            t.join(timeout=2.0)
+        self._threads.clear()
         self._tmpdir.cleanup()
 
     @property

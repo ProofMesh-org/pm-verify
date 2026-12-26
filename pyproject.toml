@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pm-verify"
-version = "0.2.0"
+version = "0.2.1"
 description = "ProofMesh cross-repo SSOT contract verifier CLI (95%) + thin stdio MCP shell (5%), zero external runtime dependencies."
 readme = "README.md"
 requires-python = ">=3.10"

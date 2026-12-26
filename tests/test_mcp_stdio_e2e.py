@@ -57,7 +57,7 @@ class TestMcpStdioE2E(unittest.TestCase):
 
         by_id = {m["id"]: m for m in lines}
         self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "pm-verify-mcp")
-        self.assertEqual(by_id[1]["result"]["serverInfo"]["version"], "0.2.0")
+        self.assertEqual(by_id[1]["result"]["serverInfo"]["version"], "0.2.1")
         self.assertIn("resources", by_id[1]["result"]["capabilities"])
 
         tools = by_id[3]["result"]["tools"]
