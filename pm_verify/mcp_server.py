@@ -1,7 +1,7 @@
-"""5% Thin stdio MCP Shell (`pm-verify-mcp`) — MCP 2025-11-25 compliant, ZERO business logic.
+"""Stdio MCP interface (`pm-verify-mcp`) — MCP 2025-11-25.
 
 Exposes:
-- 9 strictly `pmv_*` prefixed tools with MCP `annotations` (`readOnlyHint`, `openWorldHint: false`)
+- `pmv_*` prefixed tools with MCP `annotations` (`readOnlyHint`, `openWorldHint: false`)
 - Native MCP Resources (`pmv://contracts/*`) for direct context attachment
 - Loopback-only, zero-real-secret fail-closed guardrails delegated to `pm_verify` core
 """
@@ -17,7 +17,6 @@ from . import __version__
 from .contracts import ContractRegistry
 from .drift import audit_drift
 from .extract import check_source_sync
-from .ratchet import evaluate_ratchet, generate_ratchet_toml
 from .runner import export_receipt, probe_loopback_http, run_scenario
 from .safety import SafetyBlockedError
 
@@ -83,30 +82,14 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "pmv_drift_audit",
-        "description": "[ReadOnly] Scan local ProofMesh clones for BOM pin drift, consumer-ledger violations, duplicate fixtures, skips, and test LOC bloat.",
+        "description": "[ReadOnly] Scan local ProofMesh clones for BOM pin drift, consumer-ledger violations, duplicate fixtures, and skips.",
         "annotations": READONLY_HINTS,
         "inputSchema": {
             "type": "object",
             "properties": {
                 "sources_dir": {"type": "string"},
-                "max_test_loc": {"type": "integer", "default": 500},
             },
             "required": ["sources_dir"],
-        },
-    },
-    {
-        "name": "pmv_test_ratchet",
-        "description": "[ReadOnly] Evaluate or generate a DEC-36 compatible freeze-only test LOC ratchet (default <= 500 LOC) for any repository.",
-        "annotations": READONLY_HINTS,
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "repo_dir": {"type": "string"},
-                "max_lines": {"type": "integer", "default": 500},
-                "config_path": {"type": "string"},
-                "generate_toml": {"type": "boolean", "default": False},
-            },
-            "required": ["repo_dir"],
         },
     },
     {
@@ -155,7 +138,7 @@ TOOLS: list[dict[str, Any]] = [
 
 
 class McpDispatcher:
-    """Stateless JSON-RPC 2.0 dispatcher delegating 100% of logic to pm_verify core."""
+    """Stateless JSON-RPC 2.0 dispatcher delegating operations to pm_verify core."""
 
     def __init__(self, contracts_dir: Path | None = None, overlay_dir: Path | None = None) -> None:
         self.registry = ContractRegistry(contracts_dir, overlay_dir=overlay_dir)
@@ -203,14 +186,7 @@ class McpDispatcher:
                 res = check_source_sync(Path(str(args["sources_dir"])), registry=self.registry)
                 return res, False
             if name == "pmv_drift_audit":
-                return audit_drift(Path(str(args["sources_dir"])), registry=self.registry, max_test_loc=int(args.get("max_test_loc", 500))), False
-            if name == "pmv_test_ratchet":
-                rdir = Path(str(args["repo_dir"]))
-                cap = int(args.get("max_lines", 500))
-                if args.get("generate_toml"):
-                    return {"toml": generate_ratchet_toml(rdir, default_max_lines=cap)}, False
-                cfg = Path(str(args["config_path"])) if args.get("config_path") else None
-                return evaluate_ratchet(rdir, default_max_lines=cap, ratchet_toml=cfg), False
+                return audit_drift(Path(str(args["sources_dir"])), registry=self.registry), False
             if name == "pmv_scenario_run":
                 sid = str(args["scenario_id"])
                 ids = sorted(self.registry.scenarios.keys()) if sid == "all" else [sid]

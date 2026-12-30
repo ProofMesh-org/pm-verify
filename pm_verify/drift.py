@@ -1,4 +1,4 @@
-"""Live multi-repo drift, consumer-ledger, duplicate-fixture, and LOC-ratchet auditor."""
+"""Live multi-repo drift, consumer-ledger, and duplicate-fixture auditor."""
 
 from __future__ import annotations
 
@@ -48,9 +48,8 @@ def _sha256(path: Path) -> str:
 def audit_drift(
     sources_dir: Path,
     registry: ContractRegistry | None = None,
-    max_test_loc: int = 500,
 ) -> dict[str, Any]:
-    """Audit live repository clones against the SSOT BOM, consumer ledger, and test-debt gates."""
+    """Audit live repository clones against the SSOT BOM, consumer ledger, and repository diagnostics."""
     reg = registry or ContractRegistry()
     root = sources_dir.resolve()
     if not root.is_dir():
@@ -170,9 +169,7 @@ def audit_drift(
                                 "detail": f"Public repo references private marker `{marker}`",
                             })
 
-    # 3. Test bloat ratchet, duplicate fixtures, skips, and prod/test mixing
-    ratchet_violations: list[dict[str, Any]] = []
-    tests_in_src: list[dict[str, Any]] = []
+    # 3. Duplicate fixtures, skips, and prod/test mixing
     fixture_hashes: dict[str, list[dict[str, Any]]] = defaultdict(list)
     skip_counts: Counter[str] = Counter()
     prod_mix_counts: Counter[str] = Counter()
@@ -194,13 +191,6 @@ def audit_drift(
                 continue
 
             is_test = bool(TEST_FILE_RE.search(rel))
-            lines = sum(1 for _ in fpath.open("rb"))
-            if is_test and lines > max_test_loc:
-                item = {"repo": repo_name, "path": rel, "lines": lines, "cap": max_test_loc}
-                ratchet_violations.append(item)
-                if "/src/" in rel or rel.startswith("src/"):
-                    tests_in_src.append(item)
-
             if fpath.stat().st_size <= 1_048_576:
                 txt = fpath.read_text(encoding="utf-8", errors="replace")
                 if is_test or ext in {".rs", ".py"}:
@@ -213,8 +203,6 @@ def audit_drift(
                         if c:
                             prod_mix_counts[kind] += c
 
-    ratchet_violations.sort(key=lambda x: -x["lines"])
-    tests_in_src.sort(key=lambda x: -x["lines"])
     duplicate_fixtures = [
         {"sha256_prefix": h[:12], "repos": sorted({c["repo"] for c in copies}), "copies": copies}
         for h, copies in fixture_hashes.items()
@@ -232,11 +220,6 @@ def audit_drift(
         "ledger_violations": ledger_violations,
         "duplicate_fixture_groups": len(duplicate_fixtures),
         "duplicate_fixtures": duplicate_fixtures,
-        "test_ratchet_cap": max_test_loc,
-        "test_ratchet_exceeded_count": len(ratchet_violations),
-        "top_10_oversized_tests": ratchet_violations[:10],
-        "tests_inside_prod_src_count": len(tests_in_src),
-        "top_tests_inside_prod_src": tests_in_src[:10],
         "skip_ignore_by_repo": dict(skip_counts.most_common()),
         "prod_test_mixing_hits": dict(prod_mix_counts),
     }

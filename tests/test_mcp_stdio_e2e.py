@@ -1,4 +1,4 @@
-"""Real subprocess E2E test for the 5% thin stdio MCP shell (v0.2: 9 tools + annotations + resources)."""
+"""Real subprocess E2E test for the stdio MCP interface (annotations and resources)."""
 
 from __future__ import annotations
 
@@ -20,12 +20,6 @@ class TestMcpStdioE2E(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "tools/list"},
             {"jsonrpc": "2.0", "id": 4, "method": "resources/list"},
             {"jsonrpc": "2.0", "id": 5, "method": "resources/read", "params": {"uri": "pmv://contracts/bom"}},
-            {
-                "jsonrpc": "2.0",
-                "id": 6,
-                "method": "tools/call",
-                "params": {"name": "pmv_test_ratchet", "arguments": {"repo_dir": str(ROOT), "max_lines": 500}},
-            },
             {
                 "jsonrpc": "2.0",
                 "id": 7,
@@ -53,7 +47,7 @@ class TestMcpStdioE2E(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=proc.stderr)
         lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
-        self.assertEqual(len(lines), 8)
+        self.assertEqual(len(lines), 7)
 
         by_id = {m["id"]: m for m in lines}
         self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "pm-verify-mcp")
@@ -61,7 +55,6 @@ class TestMcpStdioE2E(unittest.TestCase):
         self.assertIn("resources", by_id[1]["result"]["capabilities"])
 
         tools = by_id[3]["result"]["tools"]
-        self.assertEqual(len(tools), 9)
         for t in tools:
             self.assertTrue(t["name"].startswith("pmv_"))
             self.assertIn("annotations", t)
@@ -71,9 +64,6 @@ class TestMcpStdioE2E(unittest.TestCase):
         self.assertGreaterEqual(len(resources), 7)
         bom_txt = by_id[5]["result"]["contents"][0]["text"]
         self.assertIn("public-repositories-only", bom_txt)
-
-        ratchet = by_id[6]["result"]["structuredContent"]
-        self.assertTrue(ratchet["passed"])
 
         scen_data = by_id[7]["result"]["structuredContent"]
         self.assertFalse(by_id[7]["result"]["isError"])

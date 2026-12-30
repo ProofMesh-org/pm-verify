@@ -20,8 +20,6 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run all declarative contract scenarios
         run: python -m pm_verify.cli scenario --all
-      - name: Enforce test LOC ratchet (<= 500 LOC)
-        run: python -m pm_verify.cli ratchet --repo . --max-lines 500
       - name: Public zero-leak gate
         run: |
           python - <<'PY'
