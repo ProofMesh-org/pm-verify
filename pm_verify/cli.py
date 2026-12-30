@@ -1,4 +1,4 @@
-"""95% Core CLI (`pm-verify`) — usable directly by humans, CI pipelines, and wrapped by mcp_server.py."""
+"""Core CLI (`pm-verify`) — usable directly by humans, CI pipelines, and wrapped by mcp_server.py."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ import sys
 from .contracts import ContractRegistry
 from .drift import audit_drift
 from .extract import check_source_sync
-from .ratchet import evaluate_ratchet, generate_ratchet_toml
 from .runner import export_receipt, probe_loopback_http, run_scenario
 from .safety import SafetyBlockedError
 
@@ -40,18 +39,11 @@ def main(argv: list[str] | None = None) -> int:
     p_val.add_argument("--direction", choices=("request", "response"), default="request")
     p_val.add_argument("--target-pin", default=None)
 
-    p_drift = sub.add_parser("drift", help="Audit live local repo clones for pin/enum/leak/ratchet drift")
+    p_drift = sub.add_parser("drift", help="Audit live local repo clones for pin/enum/leak drift")
     p_drift.add_argument("--sources", type=Path, required=True)
-    p_drift.add_argument("--max-test-loc", type=int, default=500)
 
     p_sync = sub.add_parser("sync-check", help="Extract live Rust/JSON contract facts from sources and verify zero drift")
     p_sync.add_argument("--sources", type=Path, required=True)
-
-    p_rat = sub.add_parser("ratchet", help="Evaluate or generate a DEC-36 freeze-only test LOC ratchet")
-    p_rat.add_argument("--repo", type=Path, required=True)
-    p_rat.add_argument("--max-lines", type=int, default=500)
-    p_rat.add_argument("--config", type=Path, default=None)
-    p_rat.add_argument("--generate", action="store_true", help="Print a freeze-only test-loc-ratchet.toml")
 
     p_scen = sub.add_parser("scenario", help="Run declarative contract & fault-injection scenarios")
     p_scen.add_argument("--id", dest="scenario_id", default=None)
@@ -88,7 +80,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if (res.get("valid_on_current") and (not args.target_pin or res.get("pin_compatible"))) else 1
 
         if args.cmd == "drift":
-            res = audit_drift(args.sources, registry=reg, max_test_loc=args.max_test_loc)
+            res = audit_drift(args.sources, registry=reg)
             _emit(res)
             return 0
 
@@ -96,14 +88,6 @@ def main(argv: list[str] | None = None) -> int:
             res = check_source_sync(args.sources, registry=reg)
             _emit(res)
             return 0 if res["in_sync"] else 1
-
-        if args.cmd == "ratchet":
-            if args.generate:
-                print(generate_ratchet_toml(args.repo, default_max_lines=args.max_lines), end="")
-                return 0
-            res = evaluate_ratchet(args.repo, default_max_lines=args.max_lines, ratchet_toml=args.config)
-            _emit(res)
-            return 0 if res["passed"] else 1
 
         if args.cmd == "scenario":
             ids = sorted(reg.scenarios.keys()) if args.all else ([args.scenario_id] if args.scenario_id else [])

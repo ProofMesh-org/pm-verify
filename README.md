@@ -1,6 +1,6 @@
 # `pm-verify` + `pm-verify-mcp`
 
-ProofMesh 跨仓**单一事实源契约验证工具**：**95% 无状态 CLI 核心 + 5% 纯标准库 stdio MCP 薄壳**（Python 3.10+ 零第三方依赖，Windows / macOS / Linux 开箱即用）。
+ProofMesh 跨仓**单一事实源契约验证工具**：**共享契约验证核心 + CLI 与 stdio MCP 接口**（Python 3.10+ 零第三方依赖，Windows / macOS / Linux 开箱即用）。
 
 > 本公开仓库仅收录 ProofMesh **公开仓库**契约规范；如需在本地校验私有扩展仓库，可通过 `--overlay <path>` 叠加本地私有契约目录（私有文件永不进入本仓）。
 
@@ -10,8 +10,8 @@ ProofMesh 跨仓**单一事实源契约验证工具**：**95% 无状态 CLI 核�
 
 ```text
 contracts/                        <-- 单一契约、公开版发布矩阵 BOM、消费台账与声明式场景
-   ├── pm-verify       (95% 核心) <-- 人类终端 & GitHub Actions CI 直接调用
-   └── pm-verify-mcp   ( 5% 薄壳) <-- Coding Agent 通过 stdio JSON-RPC 调用（全部 pmv_* 前缀）
+   ├── pm-verify       (CLI 入口) <-- 人类终端 & GitHub Actions CI 直接调用
+   └── pm-verify-mcp   (MCP 接口) <-- Coding Agent 通过 stdio JSON-RPC 调用（全部 pmv_* 前缀）
 ```
 
 - **测产物理隔离**：作为外挂工具仓存在（例如在主仓以 submodule 挂载于 `tools/pm-verify`），不进入任何生产二进制或容器镜像。
@@ -40,12 +40,8 @@ python -m pm_verify.cli scenario --all --receipt-out ./verification-receipt.json
 # 5. 对本地克隆的 ProofMesh 公开仓执行真实源码反向契约零漂移核对
 python -m pm_verify.cli sync-check --sources /path/to/sources
 
-# 6. 生成或校验 DEC-36 兼容的测试文件行数冻结棘轮（新测试 <= 500 行，存量只减不增）
-python -m pm_verify.cli ratchet --repo . --max-lines 500
-python -m pm_verify.cli ratchet --repo /path/to/ProofMesh-Adapter-Goldbach --generate
-
-# 7. 对本地克隆的 ProofMesh 公开仓执行真实漂移、重复夹具与测试膨胀体检
-python -m pm_verify.cli drift --sources /path/to/sources --max-test-loc 500
+# 6. 对本地克隆的 ProofMesh 公开仓检查契约漂移与重复夹具
+python -m pm_verify.cli drift --sources /path/to/sources
 ```
 
 ---
@@ -66,13 +62,12 @@ python -m pm_verify.cli drift --sources /path/to/sources --max-test-loc 500
 }
 ```
 
-暴露的 9 个 `pmv_*` 工具（均带 MCP 2025-11-25 `annotations` 只读/非公网标注）及原生 `pmv://contracts/*` Resources：
+暴露的 `pmv_*` 工具（均带 MCP 2025-11-25 `annotations` 只读/非公网标注）及原生 `pmv://contracts/*` Resources：
 - `pmv_contract_query`（ReadOnly）
 - `pmv_audit_side_effects`（ReadOnly）
 - `pmv_validate_payload`（ReadOnly · L0）
 - `pmv_source_sync_check`（ReadOnly · 源码反向提取与零漂移校验）
 - `pmv_drift_audit`（ReadOnly）
-- `pmv_test_ratchet`（ReadOnly · DEC-36 测试行数冻结棘轮）
 - `pmv_scenario_run`（LocalMutate · L1 隔离沙箱 + `POST /mcp` JSON-RPC 2.0 探针）
 - `pmv_probe_loopback`（LocalMutate · 严限回环）
 - `pmv_receipt_export`（LocalMutate · 导出带 SHA-256 的 PR 验证回执）

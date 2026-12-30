@@ -1,4 +1,4 @@
-"""pm-verify: ProofMesh SSOT contract verifier CLI (95%) + thin stdio MCP shell (5%)."""
+"""pm-verify: ProofMesh SSOT contract verifier CLI + stdio MCP interface."""
 
 from __future__ import annotations
 
