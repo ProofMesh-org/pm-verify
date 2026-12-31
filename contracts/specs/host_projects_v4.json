@@ -30,30 +30,34 @@
         }
       },
       "request_schema": {
-        "evolution_mode": "tolerant_reader_v1",
-        "required": ["delivery_id", "work_version", "lease_epoch", "content_sha256"],
+        "evolution_mode": "strict_deny",
+        "required": ["guard_id", "delivery_id", "work_version", "lease_epoch", "manifest_version", "bench_id", "kind", "content_sha256"],
         "properties": {
-          "delivery_id": {"type": "string", "minLength": 1},
-          "work_version": {"type": "integer", "minimum": 1},
-          "lease_epoch": {"type": "integer", "minimum": 1},
+          "guard_id": {"type": "string", "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"},
+          "delivery_id": {"type": "string", "format": "protocol_id"},
+          "work_version": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+          "lease_epoch": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+          "manifest_version": {"type": "string", "format": "protocol_id"},
+          "bench_id": {"type": "string", "format": "protocol_id"},
+          "kind": {"type": "string", "format": "protocol_id"},
           "content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-          "evidence_level": {"type": "string", "enum": ["l2_merged", "l1_verified", "numerical"], "since_host": "4.3.0"},
+          "evidence_level": {"type": "string", "format": "protocol_id", "nullable": true},
           "ttl_secs": {"type": "integer", "minimum": 60, "maximum": 86400, "nullable": true}
         }
       },
       "response_schema": {
         "required": ["guard_id", "active", "expires_at"],
         "properties": {
-          "guard_id": {"type": "string"},
-          "active": {"type": "boolean"},
+          "guard_id": {"type": "string", "minLength": 1},
+          "active": {"type": "boolean", "enum": [true]},
           "expires_at": {"type": "string", "nullable": true}
         }
       },
       "semantics": {
         "side_effect": "IDEMPOTENT_WRITE",
         "idempotency": {
-          "key_fields": ["project", "work", "delivery_id", "work_version"],
-          "fingerprint_fields": ["lease_epoch", "content_sha256", "evidence_level"],
+          "key_fields": ["guard_id"],
+          "fingerprint_fields": ["project", "work", "delivery_id", "work_version", "lease_epoch", "manifest_version", "bench_id", "kind", "content_sha256"],
           "same_key_same_fp": 200,
           "same_key_diff_fp": 409
         },
@@ -67,9 +71,10 @@
       "compat_pins": {
         "daemon-42f7ba38": {
           "deny_unknown_fields": true,
-          "allowed_fields": ["delivery_id", "work_version", "lease_epoch", "content_sha256", "ttl_secs"],
+          "allowed_fields": ["guard_id", "delivery_id", "work_version", "lease_epoch", "manifest_version", "bench_id", "kind", "content_sha256"],
+          "required_fields": ["guard_id", "delivery_id", "work_version", "lease_epoch", "manifest_version", "bench_id", "kind", "content_sha256"],
           "on_unknown_field": {"http": 400, "error": "invalid_project_json"},
-          "note": "Legacy Host 4.2.1 pinned by proofmesh-daemon rejects evidence_level with 400 invalid_project_json."
+          "note": "Legacy Host 42f7ba38 rejects unknown request fields including evidence_level and ttl_secs. Its response omits expires_at."
         }
       }
     },
@@ -86,9 +91,16 @@
       "lifecycle": {"status": "active", "since_host": "4.3.0", "required_capability": "projects"},
       "authz": {"allowed_roles": ["project_owner", "host_admin"]},
       "request_schema": {
-        "evolution_mode": "tolerant_reader_v1",
+        "evolution_mode": "strict_deny",
         "required": ["guard_id"],
-        "properties": {"guard_id": {"type": "string", "minLength": 1}}
+        "properties": {"guard_id": {"type": "string", "pattern": "^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$"}}
+      },
+      "response_schema": {
+        "required": ["guard_id", "active"],
+        "properties": {
+          "guard_id": {"type": "string", "minLength": 1},
+          "active": {"type": "boolean", "enum": [false]}
+        }
       },
       "semantics": {
         "side_effect": "IDEMPOTENT_WRITE",

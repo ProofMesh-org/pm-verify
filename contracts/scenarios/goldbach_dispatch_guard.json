@@ -10,6 +10,10 @@
       "method": "POST",
       "path": "/api/v4/projects/goldbach/work/L-001/dispatch-guard",
       "payload": {
+        "guard_id": "00000000-0000-4000-8000-000000000001",
+        "manifest_version": "0.1.0",
+        "bench_id": "lean4-proof",
+        "kind": "proof",
         "delivery_id": "deliv-100",
         "work_version": 1,
         "lease_epoch": 2,
@@ -30,6 +34,10 @@
       "path": "/api/v4/projects/goldbach/work/L-002/dispatch-guard",
       "role": "project_owner",
       "payload": {
+        "guard_id": "00000000-0000-4000-8000-000000000002",
+        "manifest_version": "0.1.0",
+        "bench_id": "lean4-proof",
+        "kind": "proof",
         "delivery_id": "deliv-200",
         "work_version": 1,
         "lease_epoch": 3,
@@ -48,6 +56,10 @@
       "method": "POST",
       "path": "/api/v4/projects/goldbach/work/L-003/dispatch-guard",
       "payload": {
+        "guard_id": "00000000-0000-4000-8000-000000000003",
+        "manifest_version": "0.1.0",
+        "bench_id": "lean4-proof",
+        "kind": "proof",
         "delivery_id": "deliv-300",
         "work_version": 1,
         "lease_epoch": 1,

@@ -7,8 +7,8 @@
       "id": "enum.verifier.failure_class.invalid_input",
       "owner": "ProofMesh-Verifier",
       "required_in": [
-        {"repo": "ProofMesh", "path": "rust/crates/pm-service/src/verifier/client.rs", "pattern": "invalid_input"},
-        {"repo": "ProofMesh-Verifier", "path": "src/protocol.rs", "pattern": "invalid_input"}
+        {"repo": "ProofMesh", "path": "rust/crates/pm-service/src/verifier/client/receipts.rs", "pattern": "invalid_input"},
+        {"repo": "ProofMesh-Verifier", "path": "src/protocol.rs", "pattern": "InvalidInput,"}
       ]
     },
     {
@@ -16,15 +16,15 @@
       "owner": "ProofMesh-Verifier",
       "required_in": [
         {"repo": "ProofMesh", "path": "rust/crates/pm-service/src/verifier/client/runner.rs", "pattern": "/v1/enqueue-runner"},
-        {"repo": "ProofMesh-Verifier", "path": "rust/crates/pm-verifier-server/src/http.rs", "pattern": "/v1/enqueue-runner"}
+        {"repo": "ProofMesh-Verifier", "path": "rust/crates/pm-verifier-server/src/http/routes.rs", "pattern": "/v1/enqueue-runner"}
       ]
     },
     {
       "id": "route.projects.dispatch_guard_evidence_level",
       "owner": "ProofMesh",
       "required_in": [
-        {"repo": "ProofMesh", "path": "rust/crates/pm-domain/src/projects.rs", "pattern": "evidence_level"},
-        {"repo": "ProofMesh-Adapter-Goldbach", "path": "src/runtime.rs", "pattern": "evidence_level"}
+        {"repo": "ProofMesh", "path": "rust/crates/pm-domain/src/projects/mod.rs", "pattern": "evidence_level"},
+        {"repo": "ProofMesh-Adapter-Goldbach", "path": "src/runtime/dispatch/submit.rs", "pattern": "evidence_level"}
       ]
     },
     {

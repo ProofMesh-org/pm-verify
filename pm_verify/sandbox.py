@@ -11,6 +11,8 @@ import tempfile
 import threading
 from typing import Any
 
+from .contracts import ContractRegistry
+
 # Ephemeral synthetic-only credentials (never usable in production)
 SYNTH_TOKENS: dict[str, str] = {
     "pmsynth_member_token_0001": "member",
@@ -53,70 +55,44 @@ def sign_verifier_receipt(envelope: dict[str, Any], outcome: str, failure_class:
         if field not in envelope:
             raise ValueError(f"Missing required 11-field envelope key: {field}")
 
-    cap = envelope["capability"]
-    if cap == "lean4:l1-draft":
-        return {
-            "request": envelope,
-            "status": "completed",
-            "outcome": outcome,
-            "failure_class": failure_class,
-            "trusted": False,
-            "signed": None,
-            "draft_result": {"outcome": outcome},
-        }
-
-    trusted = outcome in ("passed", "failed")
-    payload_obj = {
-        "request": envelope,
-        "lease_id": "lease-0000000000000001",
-        "worker_id": "worker-synth-1",
-        "epoch": 1,
-        "attempt": 1,
-        "outcome": outcome,
-        "failure_class": failure_class,
-        "trusted": trusted,
+    view = {"request": envelope, "state": "completed", "attempts": 1, "signed": None}
+    result = {
+        "worker_id": "worker-synth-1", "outcome": outcome,
+        "failure_class": failure_class, "detail": None,
     }
-    raw_bytes = canonical_json(payload_obj)
-    mac = hmac.new(SYNTH_RECEIPT_KEY, b"pm-verifier-v1\n" + raw_bytes, hashlib.sha256).hexdigest()
-    return {
-        "request": envelope,
-        "status": "completed",
-        "outcome": outcome,
-        "failure_class": failure_class,
-        "trusted": trusted,
-        "signed": {
-            "payload_json": raw_bytes.decode("utf-8"),
-            "hmac_sha256": mac,
-        },
-    }
+    if envelope["capability"] == "lean4:l1-draft":
+        view["draft_result"] = {**result, "trusted": False}
+    else:
+        raw = canonical_json({
+            **envelope, **result,
+            "lease_id": "lease-0000000000000001", "epoch": 1, "attempt": 1,
+            "trusted": outcome in ("passed", "failed"),
+        })
+        mac = hmac.new(SYNTH_RECEIPT_KEY, b"pm-verifier-v1\n" + raw, hashlib.sha256).hexdigest()
+        view["signed"] = {"payload": raw.decode("utf-8"), "mac": mac}
+    return view
 
 
-def verify_verifier_receipt(receipt: dict[str, Any]) -> dict[str, Any]:
-    """Verify HMAC-SHA256 signature, Outcome x FailureClass rules, and L1-only verified promotion."""
-    cap = receipt.get("request", {}).get("capability", "")
-    signed = receipt.get("signed")
-    outcome = receipt.get("outcome")
-    fc = receipt.get("failure_class")
-    if cap == "lean4:l1-draft":
-        return {"hmac_valid": False, "signed_is_null": signed is None, "delivery_verified": False}
-    if not isinstance(signed, dict):
-        return {"hmac_valid": False, "signed_is_null": True, "delivery_verified": False}
-    raw = str(signed.get("payload_json", "")).encode("utf-8")
-    expected = hmac.new(SYNTH_RECEIPT_KEY, b"pm-verifier-v1\n" + raw, hashlib.sha256).hexdigest()
-    sig_ok = hmac.compare_digest(expected, str(signed.get("hmac_sha256", "")))
-
-    # Outcome x FailureClass invariant (ProofMesh-Verifier/src/protocol.rs:375-425)
-    outcome_rules_ok = (
-        (outcome == "passed" and fc is None and receipt.get("trusted") is True)
-        or (outcome == "failed" and fc == "proof_rejected" and receipt.get("trusted") is True)
-        or (outcome == "infra_fault" and fc in ("resource_limit", "timeout", "environment", "invalid_input"))
-        or (outcome == "not_run" and receipt.get("trusted") is False)
+def verify_verifier_receipt(receipt: dict[str, Any], registry: ContractRegistry | None = None) -> dict[str, Any]:
+    """Apply L0 status checks before authenticating the exact synthetic payload."""
+    validation = (registry or ContractRegistry()).validate_payload(
+        "verifier.v1.status", receipt, direction="response",
     )
-    promoted = bool(sig_ok and outcome_rules_ok and outcome == "passed" and cap == "lean4:l1")
+    signed = receipt.get("signed")
+    valid = validation["valid_on_current"] and receipt.get("state") == "completed"
+    sig_ok = False
+    promoted = False
+    if valid and signed is not None:
+        raw = signed["payload"].encode("utf-8")
+        expected = hmac.new(SYNTH_RECEIPT_KEY, b"pm-verifier-v1\n" + raw, hashlib.sha256).hexdigest()
+        sig_ok = hmac.compare_digest(expected, signed["mac"])
+        if sig_ok:
+            payload = json.loads(raw)
+            promoted = payload["outcome"] == "passed" and payload["capability"] == "lean4:l1"
     return {
         "hmac_valid": sig_ok,
-        "outcome_rules_ok": outcome_rules_ok,
-        "signed_is_null": False,
+        "outcome_rules_ok": valid,
+        "signed_is_null": signed is None,
         "delivery_verified": promoted,
     }
 
@@ -136,7 +112,9 @@ class _SandboxState:
             fh.write(json.dumps(record, separators=(",", ":")) + "\n")
 
 
-def _make_handler(state: _SandboxState):
+def _make_handler(state: _SandboxState, registry: ContractRegistry):
+    contract = "rest.v4.projects.dispatch_guard.acquire"
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
@@ -258,13 +236,15 @@ def _make_handler(state: _SandboxState):
                     self._send_json(403, {"error": "project_owner_required"})
                     return
                 body = self._parse_json(raw_body)
-                if state.legacy_mode:
-                    allowed = {"delivery_id", "work_version", "lease_epoch", "content_sha256", "ttl_secs"}
-                    if set(body.keys()) - allowed:
-                        self._send_json(400, {"error": "invalid_project_json", "detail": "unknown field"})
-                        return
-                key = f"{path}:{body.get('delivery_id')}:{body.get('work_version')}"
-                fp = (body.get("lease_epoch"), body.get("content_sha256"), body.get("evidence_level"))
+                validation = registry.validate_payload(
+                    contract, body, target_pin="daemon-42f7ba38" if state.legacy_mode else None,
+                )
+                if not validation.get("valid_on_current") or (state.legacy_mode and not validation["pin_compatible"]):
+                    self._send_json(400, {"error": "invalid_project_json"})
+                    return
+                key = body["guard_id"]
+                fields = registry.endpoints[contract]["semantics"]["idempotency"]["fingerprint_fields"]
+                fp = (path, *(body[k] for k in fields if k not in ("project", "work")))
                 with state.lock:
                     existing = state.guards.get(key)
                     if existing is not None:
@@ -273,7 +253,9 @@ def _make_handler(state: _SandboxState):
                             return
                         self._send_json(409, {"error": "dispatch_guard_conflict"})
                         return
-                    resp = {"guard_id": f"grd-{len(state.guards)+1}", "active": True, "expires_at": "2026-12-26T18:00:00Z"}
+                    resp = {"guard_id": key, "active": True}
+                    if not state.legacy_mode:
+                        resp["expires_at"] = "2026-12-26T18:00:00Z"
                     state.guards[key] = {"fp": fp, "resp": resp}
                     state.write_count += 1
                     state.emit_event("state", "project.dispatch_guard.acquired", {"guard_id": resp["guard_id"]})
@@ -288,7 +270,8 @@ def _make_handler(state: _SandboxState):
 class LocalContractSandbox:
     """Fast-teardown (50ms poll), race-free isolated 127.0.0.1 current + legacy Host stubs."""
 
-    def __init__(self) -> None:
+    def __init__(self, registry: ContractRegistry | None = None) -> None:
+        self.registry = registry or ContractRegistry()
         self._tmpdir = tempfile.TemporaryDirectory(prefix="pm_verify_sandbox_", ignore_cleanup_errors=True)
         self.archive_dir = Path(self._tmpdir.name) / "archive"
         self.archive_dir.mkdir(parents=True, exist_ok=True)
@@ -299,8 +282,8 @@ class LocalContractSandbox:
         self._threads: list[threading.Thread] = []
 
     def __enter__(self) -> "LocalContractSandbox":
-        self._srv_current = HTTPServer(("127.0.0.1", 0), _make_handler(self.current_state))
-        self._srv_legacy = HTTPServer(("127.0.0.1", 0), _make_handler(self.legacy_state))
+        self._srv_current = HTTPServer(("127.0.0.1", 0), _make_handler(self.current_state, self.registry))
+        self._srv_legacy = HTTPServer(("127.0.0.1", 0), _make_handler(self.legacy_state, self.registry))
         for srv in (self._srv_current, self._srv_legacy):
             t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
             t.start()

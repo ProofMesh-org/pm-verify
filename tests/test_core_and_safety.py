@@ -48,6 +48,8 @@ class TestContractsAndScenarios(unittest.TestCase):
         v1 = self.reg.validate_payload(
             "rest.v4.projects.dispatch_guard.acquire",
             {
+                "guard_id": "00000000-0000-4000-8000-000000000001",
+                "manifest_version": "0.1.0", "bench_id": "lean4-proof", "kind": "proof",
                 "delivery_id": "d1",
                 "work_version": 1,
                 "lease_epoch": 2,
@@ -64,14 +66,8 @@ class TestContractsAndScenarios(unittest.TestCase):
         # 2. Legacy 3-class verifier consumers omit failure_class='invalid_input'
         v2 = self.reg.validate_payload(
             "verifier.v1.status",
-            {
-                "status": "completed",
-                "request": {"request_id": "req-1"},
-                "outcome": "infra_fault",
-                "failure_class": "invalid_input",
-                "trusted": False,
-                "signed": None,
-            },
+            next(step["payload"] for step in self.reg.scenarios["verifier_hmac_and_enum"]["steps"]
+                 if step["kind"] == "payload_compat_check"),
             direction="response",
             target_pin="verifier-legacy-3class",
         )
