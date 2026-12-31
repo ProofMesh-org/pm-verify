@@ -230,9 +230,9 @@ class ContractRegistry:
         if not isinstance(payload, dict):
             return {"valid": False, "tier": "L0_CONTRACT", "errors": ["Payload must be a JSON object."]}
 
-        # Required fields
+        # Required means present. The property check below handles nullable values.
         for req_field in schema.get("required", []):
-            if req_field not in payload or payload[req_field] is None:
+            if req_field not in payload:
                 errors.append(f"Missing required field: {req_field}")
 
         props = schema.get("properties", {})
@@ -293,7 +293,7 @@ class ContractRegistry:
                     "expected_http": rule.get("expected_http", 404),
                     "reason": "Route does not exist on this pinned version.",
                 })
-            elif rule.get("deny_unknown_fields"):
+            elif direction == "request" and rule.get("deny_unknown_fields"):
                 allowed = set(rule.get("allowed_fields", []))
                 rejected = sorted(set(payload.keys()) - allowed)
                 if rejected:
@@ -304,7 +304,7 @@ class ContractRegistry:
                         "on_unknown_field": rule.get("on_unknown_field"),
                         "reason": rule.get("note", "Pinned version rejects unknown fields."),
                     })
-            elif "failure_class_enum" in rule:
+            elif direction == "response" and "failure_class_enum" in rule:
                 fc = payload.get("failure_class")
                 if fc is not None and fc not in rule["failure_class_enum"]:
                     compat_issues.append({

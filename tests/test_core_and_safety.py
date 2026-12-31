@@ -79,6 +79,26 @@ class TestContractsAndScenarios(unittest.TestCase):
         self.assertFalse(v2["pin_compatible"])
         self.assertEqual(v2["compat_issues"][0]["unsupported_enum"]["value"], "invalid_input")
 
+    def test_dispatch_guard_response_allows_null_expiry_but_requires_the_field(self) -> None:
+        def validate(payload: dict) -> dict:
+            return self.reg.validate_payload(
+                "rest.v4.projects.dispatch_guard.acquire",
+                payload,
+                direction="response",
+                target_pin="daemon-42f7ba38",
+            )
+
+        guard = {"guard_id": "g1", "active": True}
+        for expiry in (None, "2027-01-01T00:00:00Z"):
+            with self.subTest(expiry=expiry):
+                result = validate({**guard, "expires_at": expiry})
+                self.assertTrue(result["valid_on_current"], result["errors"])
+                self.assertTrue(result["pin_compatible"], result["compat_issues"])
+
+        self.assertIn("Missing required field: expires_at", validate(guard)["errors"])
+        self.assertFalse(validate({**guard, "expires_at": 0})["valid_on_current"])
+        self.assertFalse(validate({**guard, "active": None, "expires_at": None})["valid_on_current"])
+
     def test_all_declarative_scenarios_pass_and_export_receipt(self) -> None:
         runs = [run_scenario(sid, registry=self.reg) for sid in sorted(self.reg.scenarios.keys())]
         self.assertEqual(len(runs), 4)
