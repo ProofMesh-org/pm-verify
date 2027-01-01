@@ -120,31 +120,26 @@ def audit_drift(
     ledger_violations: list[dict[str, Any]] = []
     for sym in reg.consumer_ledger.get("tracked_symbols", []):
         sid = sym["id"]
-        for req in sym.get("required_in", []):
-            p = root / req["repo"] / req["path"]
-            if not p.is_file():
-                continue
-            txt = p.read_text(encoding="utf-8", errors="replace")
-            if req["pattern"] not in txt:
+        for group in ("required_in", "forbidden_in"):
+            for check in sym.get(group, []):
+                path = root / check["repo"] / check["path"]
+                pattern = check["pattern"]
+                if not path.is_file():
+                    detail = f"Missing source file for {group} check"
+                else:
+                    present = pattern in path.read_text(encoding="utf-8", errors="replace")
+                    if group == "required_in" and not present:
+                        detail = f"Missing required symbol/pattern `{pattern}`"
+                    elif group == "forbidden_in" and present:
+                        detail = f"Found forbidden pattern `{pattern}`: {check.get('reason', '')}"
+                    else:
+                        continue
                 ledger_violations.append({
                     "symbol": sid,
-                    "severity": "warning" if req.get("optional_for_status") else "error",
-                    "repo": req["repo"],
-                    "path": req["path"],
-                    "detail": f"Missing required symbol/pattern `{req['pattern']}`",
-                })
-        for forb in sym.get("forbidden_in", []):
-            p = root / forb["repo"] / forb["path"]
-            if not p.is_file():
-                continue
-            txt = p.read_text(encoding="utf-8", errors="replace")
-            if forb["pattern"] in txt:
-                ledger_violations.append({
-                    "symbol": sid,
-                    "severity": "error",
-                    "repo": forb["repo"],
-                    "path": forb["path"],
-                    "detail": f"Found forbidden pattern `{forb['pattern']}`: {forb.get('reason', '')}",
+                    "severity": "warning" if check.get("optional_for_status") else "error",
+                    "repo": check["repo"],
+                    "path": check["path"],
+                    "detail": detail,
                 })
         if "private_markers" in sym:
             for pub_repo in sym.get("public_repos", []):

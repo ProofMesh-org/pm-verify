@@ -5,7 +5,7 @@
   "signing": {
     "algorithm": "HMAC-SHA256",
     "domain_prefix": "pm-verifier-v1\n",
-    "lease_id_pattern": "^lease-[0-9a-f]{16}$",
+    "lease_id_pattern": "^lease-(?!0{16}$)[0-9a-f]{16}$",
     "envelope_11_fields": [
       "schema_version", "request_id", "project_id", "bench_id", "manifest_version",
       "work_id", "work_version", "delivery_id", "capability", "environment_id", "content_sha256"
@@ -31,7 +31,7 @@
     "passed": {"failure_class": null, "trusted": true},
     "failed": {"failure_class": ["proof_rejected"], "trusted": true},
     "infra_fault": {"failure_class": ["resource_limit", "timeout", "environment", "invalid_input"]},
-    "not_run": {"trusted": false}
+    "not_run": {"failure_class": null, "trusted": false}
   },
   "endpoints": [
     {
@@ -41,18 +41,73 @@
       "request_schema": {
         "evolution_mode": "strict_deny",
         "required": ["request_id"],
-        "properties": {"request_id": {"type": "string", "minLength": 1}}
+        "properties": {"request_id": {"type": "string", "format": "protocol_id"}}
       },
       "response_schema": {
         "evolution_mode": "strict_deny",
-        "required": ["status", "request"],
+        "required": ["state", "request", "attempts", "signed"],
         "properties": {
-          "status": {"type": "string", "enum": ["queued", "leased", "completed", "exhausted"]},
-          "request": {"type": "object"},
-          "outcome": {"type": "string", "enum": ["not_run", "passed", "failed", "infra_fault"], "nullable": true},
-          "failure_class": {"type": "string", "enum": ["proof_rejected", "resource_limit", "timeout", "environment", "invalid_input"], "nullable": true},
-          "trusted": {"type": "boolean", "nullable": true},
-          "signed": {"type": "object", "nullable": true}
+          "state": {"type": "string", "enum": ["queued", "leased", "completed", "exhausted"]},
+          "attempts": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "request": {
+            "type": "object",
+            "evolution_mode": "strict_deny",
+            "required": ["schema_version", "request_id", "project_id", "bench_id", "manifest_version", "work_id", "work_version", "delivery_id", "capability", "environment_id", "content_sha256"],
+            "properties": {
+              "schema_version": {"type": "integer", "enum": [1]},
+              "request_id": {"type": "string", "format": "protocol_id"},
+              "project_id": {"type": "string", "format": "protocol_id"},
+              "bench_id": {"type": "string", "format": "protocol_id"},
+              "manifest_version": {"type": "string", "format": "protocol_id"},
+              "work_id": {"type": "string", "format": "protocol_id"},
+              "work_version": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+              "delivery_id": {"type": "string", "format": "protocol_id"},
+              "capability": {"type": "string", "format": "protocol_id"},
+              "environment_id": {"type": "string", "format": "protocol_id"},
+              "content_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          },
+          "scheduling": {"type": "object"},
+          "signed": {
+            "type": "object", "nullable": true,
+            "evolution_mode": "strict_deny",
+            "required": ["payload", "mac"],
+            "properties": {
+              "payload": {"type": "string", "minLength": 1},
+              "mac": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "kid": {"type": "string", "nullable": true}
+            }
+          },
+          "draft_result": {
+            "type": "object", "nullable": true,
+            "required": ["outcome", "trusted"],
+            "properties": {
+              "outcome": {"type": "string"},
+              "failure_class": {"type": "string", "nullable": true},
+              "trusted": {"type": "boolean", "enum": [false]},
+              "worker_id": {"type": "string", "nullable": true},
+              "detail": {"type": "string", "nullable": true},
+              "elapsed_ms": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "nullable": true},
+              "peak_rss_mb": {"type": "number", "minimum": 0, "nullable": true}
+            }
+          }
+        }
+      },
+      "receipt_schema": {
+        "description": "Decoded signed.payload. The 11 request fields are flattened and must match the outer request. L0 checks structure and binding only.",
+        "evolution_mode": "strict_deny",
+        "required": ["lease_id", "worker_id", "epoch", "attempt", "outcome", "trusted"],
+        "properties": {
+          "lease_id": {"type": "string", "pattern": "^lease-(?!0{16}$)[0-9a-f]{16}$"},
+          "worker_id": {"type": "string", "format": "protocol_id"},
+          "epoch": {"type": "integer", "minimum": 1, "maximum": 18446744073709551615},
+          "attempt": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "outcome": {"type": "string"},
+          "failure_class": {"type": "string", "nullable": true},
+          "trusted": {"type": "boolean"},
+          "detail": {"type": "string", "nullable": true, "maxBytes": 4096},
+          "elapsed_ms": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "nullable": true},
+          "peak_rss_kb": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615, "nullable": true}
         }
       },
       "semantics": {

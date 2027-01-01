@@ -56,7 +56,8 @@ def probe_loopback_http(
     except urllib.error.HTTPError as err:
         status = err.code
         resp_headers = {k.lower(): v for k, v in err.headers.items()} if err.headers else {}
-        raw = err.read().decode("utf-8", errors="replace")
+        with err:
+            raw = err.read().decode("utf-8", errors="replace")
 
     try:
         parsed = json.loads(raw) if raw else None
@@ -84,7 +85,7 @@ def run_scenario(
     step_results: list[dict[str, Any]] = []
     unexpected_mutations = 0
 
-    with LocalContractSandbox() as sb:
+    with LocalContractSandbox(reg) as sb:
         target_current = base_url or sb.current_url
         target_legacy = sb.legacy_url
 
@@ -180,8 +181,9 @@ def run_scenario(
                 }
                 rec = sign_verifier_receipt(env, step["outcome"], step.get("failure_class"))
                 if step.get("tamper_signature") and isinstance(rec.get("signed"), dict):
-                    rec["signed"]["hmac_sha256"] = "0" * 64
-                ver = verify_verifier_receipt(rec)
+                    rec["signed"]["mac"] = "0" * 64
+                ver = verify_verifier_receipt(rec, reg)
+                ok = ver["outcome_rules_ok"]
                 if "expect_hmac_valid" in step and ver["hmac_valid"] != step["expect_hmac_valid"]:
                     ok = False
                 if "expect_signed_null" in step and ver["signed_is_null"] != step["expect_signed_null"]:

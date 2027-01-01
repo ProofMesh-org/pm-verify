@@ -32,7 +32,7 @@ python -m pm_verify.cli audit-effects --calls-json '[{"target":"get_verification
 # 3. L0 毫秒级跨版本契约校验（立刻抓出旧 Host 42f7ba38 400 拒收 evidence_level）
 python -m pm_verify.cli validate --contract-id rest.v4.projects.dispatch_guard.acquire \
   --target-pin daemon-42f7ba38 \
-  --payload-json '{"delivery_id":"d1","work_version":1,"lease_epoch":1,"content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence_level":"l2_merged"}'
+  --payload-json '{"guard_id":"00000000-0000-4000-8000-000000000001","manifest_version":"0.1.0","bench_id":"lean4-proof","kind":"proof","delivery_id":"d1","work_version":1,"lease_epoch":1,"content_sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","evidence_level":"l2_merged"}'
 
 # 4. 运行全部声明式场景（权限矩阵 + 幂等三连击 + 真实 HMAC-SHA256 + 断连恢复 + 归档校验）并输出防篡改回执
 python -m pm_verify.cli scenario --all --receipt-out ./verification-receipt.json

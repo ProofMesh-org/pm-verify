@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 import re
 from typing import Any
 
 from . import default_contracts_dir
 from .safety import assert_no_real_secrets
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("Duplicate field in receipt")
+    return obj
 
 
 class ContractRegistry:
@@ -205,30 +213,12 @@ class ContractRegistry:
             "results": results,
         }
 
-    def validate_payload(
-        self,
-        contract_id: str,
-        payload: dict[str, Any],
-        direction: str = "request",
-        target_pin: str | None = None,
-    ) -> dict[str, Any]:
-        """L0 sub-second schema + cross-version pin compatibility validator."""
-        assert_no_real_secrets(payload, "payload")
-        if contract_id not in self.endpoints:
-            return {
-                "valid": False,
-                "tier": "L0_CONTRACT",
-                "errors": [f"Unknown contract_id: {contract_id!r}"],
-            }
-
-        ep = self.endpoints[contract_id]
-        schema_key = "request_schema" if direction == "request" else "response_schema"
-        schema = ep.get(schema_key) or {}
+    @staticmethod
+    def _field_errors(schema: dict, payload: dict) -> list[str]:
         errors: list[str] = []
-        compat_issues: list[dict[str, Any]] = []
 
         if not isinstance(payload, dict):
-            return {"valid": False, "tier": "L0_CONTRACT", "errors": ["Payload must be a JSON object."]}
+            return ["Payload must be a JSON object."]
 
         # Required means present. The property check below handles nullable values.
         for req_field in schema.get("required", []):
@@ -256,6 +246,14 @@ class ContractRegistry:
                 if not isinstance(val, str):
                     errors.append(f"Field {key!r} must be string, got {type(val).__name__}")
                     continue
+                if spec.get("format") == "protocol_id" and (
+                    ".." in val or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", val)
+                ):
+                    errors.append(f"Field {key!r} is not a protocol identifier.")
+                if re.search(r"[\ud800-\udfff]", val):
+                    errors.append(f"Field {key!r} is not valid UTF-8.")
+                elif "maxBytes" in spec and len(val.encode("utf-8")) > spec["maxBytes"]:
+                    errors.append(f"Field {key!r} exceeds its UTF-8 byte limit.")
                 if "minLength" in spec and len(val) < spec["minLength"]:
                     errors.append(f"Field {key!r} shorter than minLength={spec['minLength']}")
                 if "pattern" in spec and not re.fullmatch(spec["pattern"], val):
@@ -268,16 +266,121 @@ class ContractRegistry:
                     errors.append(f"Field {key!r}={val} below minimum={spec['minimum']}")
                 if "maximum" in spec and val > spec["maximum"]:
                     errors.append(f"Field {key!r}={val} exceeds maximum={spec['maximum']}")
+            elif expected_type == "number":
+                if (type(val) not in (int, float) or (isinstance(val, float) and not math.isfinite(val))
+                        or ("minimum" in spec and val < spec["minimum"])):
+                    errors.append(f"Field {key!r} is outside the numeric range.")
             elif expected_type == "boolean":
                 if not isinstance(val, bool):
                     errors.append(f"Field {key!r} must be boolean, got {type(val).__name__}")
             elif expected_type == "object":
                 if not isinstance(val, dict):
                     errors.append(f"Field {key!r} must be object, got {type(val).__name__}")
+                elif "properties" in spec:
+                    errors.extend(f"{key}: {msg}" for msg in ContractRegistry._field_errors(spec, val))
 
             if "enum" in spec and val not in spec["enum"]:
                 errors.append(f"Field {key!r}={val!r} not in allowed enum {spec['enum']}")
 
+        return errors
+
+    def _status_errors(self, ep: dict, view: dict) -> tuple[list[str], dict]:
+        """Check the result inside a well-typed /v1/status response. L0 has no MAC key."""
+        signed, draft = view["signed"], view.get("draft_result")
+        if view["state"] != "completed":
+            if signed is not None or draft is not None:
+                return ["Only completed jobs can carry a result."], {}
+            return [], {}
+
+        request = view["request"]
+        is_draft = request["capability"] == "lean4:l1-draft"
+        errors: list[str] = []
+        if is_draft:
+            if signed is not None or draft is None:
+                return ["Draft completion requires draft_result and signed=null."], {}
+            result = draft
+        else:
+            if signed is None or draft is not None:
+                return ["Formal completion requires signed and no draft_result."], {}
+            try:
+                result = json.loads(signed["payload"], object_pairs_hook=_unique_object)
+                assert_no_real_secrets(result, "signed.payload")
+            except (ValueError, RecursionError):
+                return ["signed.payload must be unambiguous JSON."], {}
+            # Receipt flattens the same eleven fields as Request. Reuse their
+            # type checks (True == 1 in Python) before comparing the binding.
+            envelope = ep["response_schema"]["properties"]["request"]
+            receipt = ep["receipt_schema"]
+            schema = {
+                **receipt,
+                "required": envelope["required"] + receipt["required"],
+                "properties": {**envelope["properties"], **receipt["properties"]},
+            }
+            errors.extend(f"signed.payload: {msg}" for msg in self._field_errors(schema, result))
+            if errors:
+                return errors, {}
+            if any(result.get(k) != v for k, v in request.items()) or result.get("attempt") != view["attempts"]:
+                return ["Receipt request or attempt does not match the status."], {}
+
+        rules = self.specs["verifier.v1"]["outcome_failure_rules"]
+        rule = rules.get(result["outcome"])
+        if rule is None:
+            errors.append("Unknown verifier outcome.")
+        else:
+            allowed = rule["failure_class"] or [None]
+            if result.get("failure_class") not in allowed:
+                errors.append("failure_class does not match outcome.")
+            if not is_draft and "trusted" in rule and result["trusted"] != rule["trusted"]:
+                errors.append("trusted does not match outcome.")
+        return errors, result
+
+    def validate_payload(
+        self,
+        contract_id: str,
+        payload: dict[str, Any],
+        direction: str = "request",
+        target_pin: str | None = None,
+    ) -> dict[str, Any]:
+        """L0 sub-second schema + cross-version pin compatibility validator."""
+        assert_no_real_secrets(payload, "payload")
+        if contract_id not in self.endpoints:
+            return {
+                "valid": False,
+                "tier": "L0_CONTRACT",
+                "errors": [f"Unknown contract_id: {contract_id!r}"],
+            }
+
+        if direction not in ("request", "response"):
+            return {"valid_on_current": False, "pin_compatible": False, "tier": "L0_CONTRACT",
+                    "errors": ["direction must be request or response."]}
+        ep = self.endpoints[contract_id]
+        schema_key = "request_schema" if direction == "request" else "response_schema"
+        schema = ep.get(schema_key) or {}
+
+        if not isinstance(payload, dict):
+            return {"valid": False, "tier": "L0_CONTRACT", "errors": ["Payload must be a JSON object."]}
+
+        errors = self._field_errors(schema, payload)
+        pin_payload = payload
+        if contract_id == "verifier.v1.status" and direction == "response" and not errors:
+            # The legacy enum applies to the result, never to the status wrapper.
+            errors, pin_payload = self._status_errors(ep, payload)
+
+        compat_issues = self._pin_issues(ep, pin_payload, direction, target_pin)
+        return {
+            "contract_id": contract_id,
+            "direction": direction,
+            "tier": "L0_CONTRACT",
+            "valid_on_current": len(errors) == 0,
+            "errors": errors,
+            "target_pin_checked": target_pin or "all_known_pins",
+            "pin_compatible": len(compat_issues) == 0,
+            "compat_issues": compat_issues,
+        }
+
+    @staticmethod
+    def _pin_issues(ep: dict, payload: dict, direction: str, target_pin: str | None) -> list[dict]:
+        compat_issues = []
         # Cross-version pin compatibility simulation (e.g. daemon-42f7ba38, verifier-legacy-3class)
         compat_pins = ep.get("compat_pins", {})
         pins_to_check = [target_pin] if target_pin else list(compat_pins.keys())
@@ -296,13 +399,16 @@ class ContractRegistry:
             elif direction == "request" and rule.get("deny_unknown_fields"):
                 allowed = set(rule.get("allowed_fields", []))
                 rejected = sorted(set(payload.keys()) - allowed)
-                if rejected:
+                missing = sorted(set(rule.get("required_fields", [])) - payload.keys())
+                if rejected or missing:
                     compat_issues.append({
                         "pin": pin_name,
                         "compatible": False,
                         "rejected_fields": rejected,
+                        "missing_fields": missing,
                         "on_unknown_field": rule.get("on_unknown_field"),
-                        "reason": rule.get("note", "Pinned version rejects unknown fields."),
+                        "reason": (rule.get("note", "Pinned version rejects unknown fields.")
+                                   if rejected else "Missing required fields on this pin."),
                     })
             elif direction == "response" and "failure_class_enum" in rule:
                 fc = payload.get("failure_class")
@@ -314,13 +420,4 @@ class ContractRegistry:
                         "reason": rule.get("note", "Pinned version omits enum variant."),
                     })
 
-        return {
-            "contract_id": contract_id,
-            "direction": direction,
-            "tier": "L0_CONTRACT",
-            "valid_on_current": len(errors) == 0,
-            "errors": errors,
-            "target_pin_checked": target_pin or "all_known_pins",
-            "pin_compatible": len(compat_issues) == 0,
-            "compat_issues": compat_issues,
-        }
+        return compat_issues
