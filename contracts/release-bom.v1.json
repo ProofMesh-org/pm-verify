@@ -48,7 +48,7 @@
       "requires": ["rest.v4.projects"]
     },
     "bench725": {
-      "repo": "ProofMesh-Bench-725",
+      "repo": "ProofMesh-Bench-LAMPAS",
       "visibility": "public",
       "semver": "0.1.0",
       "sha": "0be9d1f9c51e",
@@ -83,7 +83,7 @@
     },
     {
       "id": "bench725-e2e-anchor",
-      "repo": "ProofMesh-Bench-725",
+      "repo": "ProofMesh-Bench-LAMPAS",
       "sha": "9587e52432dc75e4ddee1aa32511c02b02acdc8c",
       "purpose": "migration_anchor_delivery_recovery",
       "expires_at": "2027-01-15"
